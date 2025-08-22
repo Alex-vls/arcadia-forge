@@ -1,0 +1,131 @@
+version: '3.8'
+
+services:
+  forgejo:
+    image: registry.veles-empire.com/forgejo:latest
+    container_name: arcadia-forge
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - FORGEJO__database__DB_TYPE=postgres
+      - FORGEJO__database__HOST=postgres:5432
+      - FORGEJO__database__NAME=forge
+      - FORGEJO__database__USER=forge_user
+      - FORGEJO__database__PASSWD=${DB_PASSWORD}
+      - FORGEJO__oauth2__ENABLED=true
+      - FORGEJO__oauth2__PROVIDER=oidc
+      - FORGEJO__oauth2__CLIENT_ID=${OIDC_CLIENT_ID}
+      - FORGEJO__oauth2__CLIENT_SECRET=${OIDC_CLIENT_SECRET}
+      - FORGEJO__server__DOMAIN=localhost:3000
+      - FORGEJO__server__ROOT_URL=http://localhost:3000/
+      - FORGEJO__security__INSTALL_LOCK=true
+      - FORGEJO__service__DISABLE_REGISTRATION=false
+      - FORGEJO__repository__ROOT=/data/git/repositories
+    volumes:
+      - forgejo_data:/data
+      - ./config:/app/config
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - veles-empire-network
+    labels:
+      - "veles-empire.project=arcadia-forge"
+      - "veles-empire.version=1.0.0"
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: arcadia-forge-db
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=forge
+      - POSTGRES_USER=forge_user
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db:/docker-entrypoint-initdb.d
+    networks:
+      - veles-empire-network
+    labels:
+      - "veles-empire.project=arcadia-forge"
+
+  redis:
+    image: redis:7-alpine
+    container_name: arcadia-forge-cache
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - veles-empire-network
+    labels:
+      - "veles-empire.project=arcadia-forge"
+
+  webhook-service:
+    image: registry.veles-empire.com/arcadia-forge-webhook:latest
+    container_name: arcadia-forge-webhook
+    restart: unless-stopped
+    environment:
+      - ARCADIA_PAY_CONTRACT=${PAY_CONTRACT_ADDRESS}
+      - ARCADIA_PAY_RPC_URL=${PAY_RPC_URL}
+      - WEBHOOK_SECRET=${WEBHOOK_SECRET}
+    networks:
+      - veles-empire-network
+    labels:
+      - "veles-empire.project=arcadia-forge"
+
+  oidc-broker:
+    image: registry.veles-empire.com/arcadia-id-broker:latest
+    container_name: arcadia-forge-oidc
+    restart: unless-stopped
+    environment:
+      - ARCADIA_ID_URL=${ARCADIA_ID_URL}
+      - CLIENT_ID=${OIDC_CLIENT_ID}
+      - CLIENT_SECRET=${OIDC_CLIENT_SECRET}
+    networks:
+      - veles-empire-network
+    labels:
+      - "veles-empire.project=arcadia-forge"
+
+  migration-service:
+    image: registry.veles-empire.com/arcadia-forge-migration:latest
+    container_name: arcadia-forge-migration
+    restart: unless-stopped
+    environment:
+      - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GITLAB_TOKEN=${GITLAB_TOKEN}
+      - FORGE_URL=http://forgejo:3000
+    networks:
+      - veles-empire-network
+    labels:
+      - "veles-empire.project=arcadia-forge"
+
+  nginx:
+    image: nginx:alpine
+    container_name: arcadia-forge-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf
+      - ./ssl:/etc/nginx/ssl
+    depends_on:
+      - forgejo
+    networks:
+      - veles-empire-network
+    labels:
+      - "veles-empire.project=arcadia-forge"
+
+volumes:
+  forgejo_data:
+    driver: local
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  veles-empire-network:
+    driver: bridge
